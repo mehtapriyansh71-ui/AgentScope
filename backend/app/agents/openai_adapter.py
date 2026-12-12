@@ -9,11 +9,14 @@ from app.agents.base import (
     ConnectionCheckResult,
     EventEmitter,
 )
+from app.utils.url_safety import sanitize_url_for_display, validate_custom_endpoint_url
+
+MAX_RESPONSE_BYTES = 2 * 1024 * 1024
 
 
 def _safe_http_error(exc: Exception) -> str:
     msg = str(exc)
-    return msg[:300] if msg else exc.__class__.__name__
+    return msg[:240] if msg else exc.__class__.__name__
 
 
 class OpenAICompatibleAdapter(BaseAgentAdapter):
@@ -28,8 +31,14 @@ class OpenAICompatibleAdapter(BaseAgentAdapter):
     def validate_config(self) -> tuple[bool, Optional[str]]:
         if not self.agent_config.get("model_id"):
             return False, "Model ID is required for Live mode."
-        if self.agent_config.get("provider") == "custom" and not self.agent_config.get("base_url"):
-            return False, "Base URL is required for Custom OpenAI-compatible provider."
+        if self.agent_config.get("provider") == "custom":
+            raw_url = self.agent_config.get("base_url")
+            if not raw_url:
+                return False, "Base URL is required for Custom OpenAI-compatible provider."
+            try:
+                validate_custom_endpoint_url(raw_url)
+            except ValueError as exc:
+                return False, str(exc)
         if not self._secret:
             return False, "API credential is missing or empty in the configured source."
         return True, None
@@ -106,6 +115,7 @@ class OpenAICompatibleAdapter(BaseAgentAdapter):
             )
 
         url = f"{self._base_url()}/chat/completions"
+        safe_url = sanitize_url_for_display(url)
         messages = []
         sys_inst = (self.agent_config.get("system_instructions") or "").strip()
         if sys_inst:
@@ -123,7 +133,7 @@ class OpenAICompatibleAdapter(BaseAgentAdapter):
 
         emitter.emit(
             event_type="MODEL_REQUEST",
-            step_name=f"POST {url}",
+            step_name=f"POST {safe_url}",
             step_type="model",
             status="SUCCESS",
             input_summary=f"model={model_id}, prompt_chars={len(task_input)}",
@@ -134,7 +144,20 @@ class OpenAICompatibleAdapter(BaseAgentAdapter):
         try:
             with httpx.Client(timeout=timeout) as client:
                 resp = client.post(url, json=payload, headers=headers)
-            latency_ms = int((time.perf_counter() - t0) * 1000)
+            latency_ms = max(1, int((time.perf_counter() - t0) * 1000))
+
+            if len(resp.content) > MAX_RESPONSE_BYTES:
+                msg = "Provider response exceeded the 2 MB safety limit."
+                emitter.emit(
+                    event_type="ERROR",
+                    step_name="Response Size Limit Exceeded",
+                    step_type="error",
+                    status="FAILED",
+                    duration_ms=latency_ms,
+                    error_code="RESPONSE_TOO_LARGE",
+                    error_message=msg,
+                )
+                return AgentExecutionResult(status="FAILED", error_code="RESPONSE_TOO_LARGE", error_message=msg)
 
             if resp.status_code == 429:
                 msg = "Provider rate limit exceeded (HTTP 429). Retry shortly."

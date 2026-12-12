@@ -1,6 +1,7 @@
 from abc import ABC, abstractmethod
 from dataclasses import dataclass, field
 from typing import Any, Callable, Optional
+import uuid
 
 
 @dataclass
@@ -9,6 +10,8 @@ class TraceEventPayload:
     step_name: str
     step_type: str
     status: str = "SUCCESS"
+    span_id: Optional[str] = None
+    parent_span_id: Optional[str] = None
     duration_ms: Optional[int] = None
     input_summary: Optional[str] = None
     output_summary: Optional[str] = None
@@ -21,8 +24,13 @@ class TraceEventPayload:
 class EventEmitter:
     """Emits structured operational trace events to a persistence callback."""
 
-    def __init__(self, sink: Callable[[TraceEventPayload], None]):
+    def __init__(self, sink: Callable[[TraceEventPayload], None], root_span_id: Optional[str] = None):
         self._sink = sink
+        self.root_span_id = root_span_id
+
+    @staticmethod
+    def new_span_id() -> str:
+        return f"sp_{uuid.uuid4().hex[:12]}"
 
     def emit(
         self,
@@ -30,6 +38,8 @@ class EventEmitter:
         step_name: str,
         step_type: str,
         status: str = "SUCCESS",
+        span_id: Optional[str] = None,
+        parent_span_id: Optional[str] = None,
         duration_ms: Optional[int] = None,
         input_summary: Optional[str] = None,
         output_summary: Optional[str] = None,
@@ -44,6 +54,8 @@ class EventEmitter:
                 step_name=step_name,
                 step_type=step_type,
                 status=status,
+                span_id=span_id or self.new_span_id(),
+                parent_span_id=parent_span_id if parent_span_id is not None else self.root_span_id,
                 duration_ms=duration_ms,
                 input_summary=input_summary,
                 output_summary=output_summary,

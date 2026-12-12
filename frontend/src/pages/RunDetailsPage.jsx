@@ -291,8 +291,10 @@ export function RunDetailsPage() {
                   </div>
                 ) : null}
 
-                {(latestEval.matched_facts_json?.length > 0 || latestEval.missing_facts_json?.length > 0) ? (
-                  <div className="grid grid-2">
+                {(latestEval.matched_facts_json?.length > 0 ||
+                  latestEval.missing_facts_json?.length > 0 ||
+                  latestEval.contradicted_facts_json?.length > 0) ? (
+                  <div className="grid grid-3" style={{ gridTemplateColumns: 'repeat(auto-fit, minmax(220px, 1fr))' }}>
                     <div
                       style={{
                         padding: 12,
@@ -342,6 +344,35 @@ export function RunDetailsPage() {
                         </div>
                       )}
                     </div>
+
+                    {latestEval.contradicted_facts_json?.length > 0 ? (
+                      <div
+                        style={{
+                          padding: 12,
+                          borderRadius: 'var(--radius-md)',
+                          backgroundColor: 'rgba(217, 128, 128, 0.08)',
+                          border: '1px solid rgba(217, 128, 128, 0.45)',
+                        }}
+                      >
+                        <div style={{ fontSize: 12, fontWeight: 600, color: 'var(--color-error)', marginBottom: 8, display: 'flex', alignItems: 'center', gap: 6 }}>
+                          <XCircle size={14} aria-hidden="true" />
+                          Contradicted Facts ({latestEval.contradicted_facts_json.length})
+                        </div>
+                        <div style={{ display: 'flex', flexWrap: 'wrap', gap: 6 }}>
+                          {latestEval.contradicted_facts_json.map((f) => (
+                            <span key={f} className="badge badge-error">
+                              {f}
+                            </span>
+                          ))}
+                        </div>
+                      </div>
+                    ) : null}
+                  </div>
+                ) : null}
+
+                {evaluations.length > 1 ? (
+                  <div style={{ fontSize: 12, color: 'var(--color-muted)' }}>
+                    Evaluation history: {evaluations.length} versions preserved (showing latest).
                   </div>
                 ) : null}
               </div>
@@ -484,8 +515,10 @@ export function RunDetailsPage() {
           <div className="card">
             <div className="card-header">
               <div>
-                <h2 className="card-title">Execution Trace Timeline</h2>
-                <p className="card-desc">Ordered spans captured by the monitoring service ({steps.length} events)</p>
+                <h2 className="card-title">Execution Events &amp; Spans</h2>
+                <p className="card-desc">
+                  Ordered events captured by the monitoring service, paired by span_id where applicable ({steps.length} events)
+                </p>
               </div>
             </div>
             <TraceTimeline steps={steps} />

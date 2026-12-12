@@ -40,7 +40,7 @@ export function OverviewPage() {
   const fetchData = useCallback(async () => {
     const [anData, runData, agentData] = await Promise.all([
       api.getAnalytics({
-        days: days || 30,
+        days: days || undefined,
         agent_id: agentId || undefined,
       }),
       api.listRuns({
@@ -106,11 +106,19 @@ export function OverviewPage() {
       ].filter((d) => d.value > 0)
     : []
 
-  const agentChartData = agentPerf.map((a) => ({
-    name: a.name,
-    latency: a.avg_latency_ms ?? 0,
-    evalScore: a.avg_eval_score ?? 0,
-  }))
+  const latencyChartData = agentPerf
+    .filter((a) => a.avg_latency_ms !== null && a.avg_latency_ms !== undefined)
+    .map((a) => ({
+      name: a.name,
+      latency: a.avg_latency_ms,
+    }))
+
+  const evalChartData = agentPerf
+    .filter((a) => a.avg_eval_score !== null && a.avg_eval_score !== undefined)
+    .map((a) => ({
+      name: a.name,
+      evalScore: a.avg_eval_score,
+    }))
 
   return (
     <AppShell
@@ -125,9 +133,10 @@ export function OverviewPage() {
             value={days}
             onChange={(e) => setDays(e.target.value)}
           >
-            <option value="">Last 30 days</option>
+            <option value="">All Time</option>
             <option value="1">Last 24 hours</option>
             <option value="7">Last 7 days</option>
+            <option value="30">Last 30 days</option>
             <option value="365">Last 365 days</option>
           </select>
 
@@ -306,52 +315,68 @@ export function OverviewPage() {
                 <div className="card-header">
                   <div>
                     <h2 className="card-title">Average Latency by Agent (ms)</h2>
-                    <p className="card-desc">End-to-end recorded duration</p>
+                    <p className="card-desc">
+                      End-to-end measured duration ({latencyChartData.length}/{agentPerf.length} agents with runs)
+                    </p>
                   </div>
                 </div>
-                <div style={{ width: '100%', height: 220 }}>
-                  <ResponsiveContainer>
-                    <BarChart data={agentChartData}>
-                      <CartesianGrid stroke="#514956" strokeDasharray="3 3" />
-                      <XAxis dataKey="name" stroke="#B9B1BE" fontSize={12} />
-                      <YAxis stroke="#B9B1BE" fontSize={12} />
-                      <Tooltip
-                        contentStyle={{
-                          backgroundColor: '#35313A',
-                          border: '1px solid #514956',
-                          color: '#F4F0F5',
-                        }}
-                      />
-                      <Bar dataKey="latency" name="Avg Latency (ms)" fill="#6B587B" radius={[4, 4, 0, 0]} />
-                    </BarChart>
-                  </ResponsiveContainer>
-                </div>
+                {latencyChartData.length === 0 ? (
+                  <div style={{ color: 'var(--color-muted)', fontSize: 13 }}>
+                    No measured latencies in this filter window.
+                  </div>
+                ) : (
+                  <div style={{ width: '100%', height: 220 }}>
+                    <ResponsiveContainer>
+                      <BarChart data={latencyChartData}>
+                        <CartesianGrid stroke="#514956" strokeDasharray="3 3" />
+                        <XAxis dataKey="name" stroke="#B9B1BE" fontSize={12} />
+                        <YAxis stroke="#B9B1BE" fontSize={12} />
+                        <Tooltip
+                          contentStyle={{
+                            backgroundColor: '#35313A',
+                            border: '1px solid #514956',
+                            color: '#F4F0F5',
+                          }}
+                        />
+                        <Bar dataKey="latency" name="Avg Latency (ms)" fill="#6B587B" radius={[4, 4, 0, 0]} />
+                      </BarChart>
+                    </ResponsiveContainer>
+                  </div>
+                )}
               </div>
 
               <div className="card">
                 <div className="card-header">
                   <div>
                     <h2 className="card-title">Average Evaluation Score by Agent</h2>
-                    <p className="card-desc">Evaluated runs using Standard Agent Quality v1</p>
+                    <p className="card-desc">
+                      Evaluated runs only ({evalChartData.length}/{agentPerf.length} agents scored)
+                    </p>
                   </div>
                 </div>
-                <div style={{ width: '100%', height: 220 }}>
-                  <ResponsiveContainer>
-                    <BarChart data={agentChartData}>
-                      <CartesianGrid stroke="#514956" strokeDasharray="3 3" />
-                      <XAxis dataKey="name" stroke="#B9B1BE" fontSize={12} />
-                      <YAxis domain={[0, 100]} stroke="#B9B1BE" fontSize={12} />
-                      <Tooltip
-                        contentStyle={{
-                          backgroundColor: '#35313A',
-                          border: '1px solid #514956',
-                          color: '#F4F0F5',
-                        }}
-                      />
-                      <Bar dataKey="evalScore" name="Avg Eval Score" fill="#F2C14E" radius={[4, 4, 0, 0]} />
-                    </BarChart>
-                  </ResponsiveContainer>
-                </div>
+                {evalChartData.length === 0 ? (
+                  <div style={{ color: 'var(--color-muted)', fontSize: 13 }}>
+                    No evaluated scores yet in this filter window.
+                  </div>
+                ) : (
+                  <div style={{ width: '100%', height: 220 }}>
+                    <ResponsiveContainer>
+                      <BarChart data={evalChartData}>
+                        <CartesianGrid stroke="#514956" strokeDasharray="3 3" />
+                        <XAxis dataKey="name" stroke="#B9B1BE" fontSize={12} />
+                        <YAxis domain={[0, 100]} stroke="#B9B1BE" fontSize={12} />
+                        <Tooltip
+                          contentStyle={{
+                            backgroundColor: '#35313A',
+                            border: '1px solid #514956',
+                            color: '#F4F0F5',
+                          }}
+                        />
+                        <Bar dataKey="evalScore" name="Avg Eval Score" fill="#F2C14E" radius={[4, 4, 0, 0]} />
+                      </BarChart>
+                    </ResponsiveContainer>
+                  </div>
+                )}
               </div>
             </div>
           )}

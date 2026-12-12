@@ -35,7 +35,7 @@ def dashboard_agent_performance(
 @router.get("/analytics")
 def analytics_overview(
     agent_id: Optional[int] = Query(default=None),
-    days: Optional[int] = Query(default=30, ge=1, le=365),
+    days: Optional[int] = Query(default=None, ge=1, le=365),
     db: Session = Depends(get_db),
 ):
     return ok(get_analytics(db, agent_id=agent_id, days=days))

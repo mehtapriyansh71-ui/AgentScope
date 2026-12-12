@@ -84,6 +84,8 @@ class EvaluationTestCase(Base):
     required_concepts_json: Mapped[list] = mapped_column(JSON, default=list, nullable=False)
     required_tools_json: Mapped[list] = mapped_column(JSON, default=list, nullable=False)
     expected_outcome: Mapped[str] = mapped_column(String(200), default="Answer returned", nullable=False)
+    expected_outcome_checks_json: Mapped[Optional[dict]] = mapped_column(JSON, nullable=True)
+    version: Mapped[int] = mapped_column(Integer, default=1, nullable=False)
     pass_threshold: Mapped[float] = mapped_column(Float, default=70.0, nullable=False)
     is_active: Mapped[bool] = mapped_column(Boolean, default=True, nullable=False)
     created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=utcnow, nullable=False)
@@ -101,6 +103,11 @@ class Comparison(Base):
     test_case_id: Mapped[Optional[int]] = mapped_column(
         ForeignKey("evaluation_test_cases.id"), nullable=True
     )
+    evaluation_profile_id: Mapped[Optional[int]] = mapped_column(
+        ForeignKey("evaluation_profiles.id"), nullable=True
+    )
+    evaluation_profile_snapshot_json: Mapped[Optional[dict]] = mapped_column(JSON, nullable=True)
+    test_case_snapshot_json: Mapped[Optional[dict]] = mapped_column(JSON, nullable=True)
     created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=utcnow, nullable=False)
 
 
@@ -113,6 +120,9 @@ class AgentRun(Base):
     agent_id: Mapped[int] = mapped_column(ForeignKey("agents.id"), index=True, nullable=False)
     task_input: Mapped[str] = mapped_column(Text, nullable=False)
     ad_hoc_reference_json: Mapped[Optional[dict]] = mapped_column(JSON, nullable=True)
+    agent_config_snapshot_json: Mapped[Optional[dict]] = mapped_column(JSON, nullable=True)
+    test_case_snapshot_json: Mapped[Optional[dict]] = mapped_column(JSON, nullable=True)
+    eval_profile_snapshot_json: Mapped[Optional[dict]] = mapped_column(JSON, nullable=True)
     final_output: Mapped[Optional[str]] = mapped_column(Text, nullable=True)
     status: Mapped[str] = mapped_column(String(24), default="QUEUED", index=True, nullable=False)
     mode_snapshot: Mapped[str] = mapped_column(String(16), nullable=False)
@@ -138,7 +148,7 @@ class AgentRun(Base):
         "TraceStep", back_populates="run", order_by="TraceStep.sequence_number"
     )
     evaluations: Mapped[list["Evaluation"]] = relationship(
-        "Evaluation", back_populates="run", order_by="Evaluation.created_at.desc()"
+        "Evaluation", back_populates="run", order_by="Evaluation.created_at.desc(), Evaluation.id.desc()"
     )
 
 
@@ -148,6 +158,8 @@ class TraceStep(Base):
     id: Mapped[int] = mapped_column(Integer, primary_key=True, autoincrement=True)
     run_id: Mapped[int] = mapped_column(ForeignKey("agent_runs.id"), index=True, nullable=False)
     sequence_number: Mapped[int] = mapped_column(Integer, nullable=False)
+    span_id: Mapped[Optional[str]] = mapped_column(String(64), index=True, nullable=True)
+    parent_span_id: Mapped[Optional[str]] = mapped_column(String(64), nullable=True)
     event_type: Mapped[str] = mapped_column(String(48), nullable=False)
     step_name: Mapped[str] = mapped_column(String(120), nullable=False)
     step_type: Mapped[str] = mapped_column(String(48), nullable=False)
@@ -193,6 +205,9 @@ class Evaluation(Base):
     effective_weight_sum: Mapped[float] = mapped_column(Float, default=100.0, nullable=False)
     matched_facts_json: Mapped[list] = mapped_column(JSON, default=list, nullable=False)
     missing_facts_json: Mapped[list] = mapped_column(JSON, default=list, nullable=False)
+    contradicted_facts_json: Mapped[Optional[list]] = mapped_column(JSON, default=list, nullable=True)
+    test_case_snapshot_json: Mapped[Optional[dict]] = mapped_column(JSON, nullable=True)
+    is_latest: Mapped[bool] = mapped_column(Boolean, default=True, nullable=False)
     explanation: Mapped[str] = mapped_column(Text, default="", nullable=False)
     created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=utcnow, nullable=False)
 

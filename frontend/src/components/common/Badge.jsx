@@ -16,6 +16,7 @@ const STATUS_MAP = {
   RUNNING: { cls: 'badge-info', icon: Loader2, label: 'Running', spin: true },
   QUEUED: { cls: 'badge-neutral', icon: Clock, label: 'Queued' },
   CANCELLED: { cls: 'badge-neutral', icon: XCircle, label: 'Cancelled' },
+  SKIPPED: { cls: 'badge-neutral', icon: Clock, label: 'Skipped' },
   EVALUATED: { cls: 'badge-success', icon: CheckCircle2, label: 'Evaluated' },
   NEEDS_REVIEW: { cls: 'badge-gold', icon: AlertCircle, label: 'Needs Review' },
   NOT_APPLICABLE: { cls: 'badge-neutral', icon: ShieldAlert, label: 'Not Applicable' },

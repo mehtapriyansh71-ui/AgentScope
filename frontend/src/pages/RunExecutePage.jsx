@@ -186,7 +186,7 @@ export function RunExecutePage() {
                   <Badge status={selectedAgent.mode} />
                   <span className="form-help">
                     {selectedAgent.mode === 'DEMO'
-                      ? 'Deterministic local demo handler'
+                      ? 'Local Demo Adapter (deterministic simulation, no proprietary LLM)'
                       : `${selectedAgent.provider} / ${selectedAgent.model_id}`}
                   </span>
                 </div>
@@ -244,7 +244,7 @@ export function RunExecutePage() {
                     checked={showAdHoc}
                     onChange={(e) => setShowAdHoc(e.target.checked)}
                   />
-                  Supply ad-hoc reference facts for automatic scoring
+                  Supply ad-hoc reference facts (rule-based correctness &amp; heuristic quality checks)
                 </label>
 
                 {showAdHoc ? (

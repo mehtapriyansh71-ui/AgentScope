@@ -23,7 +23,12 @@ def serialize_agent(db: Session, agent: Agent) -> AgentOut:
         db.execute(
             select(Evaluation)
             .join(AgentRun, Evaluation.run_id == AgentRun.id)
-            .where(AgentRun.agent_id == agent.id, Evaluation.status == "EVALUATED", Evaluation.overall_score.is_not(None))
+            .where(
+                AgentRun.agent_id == agent.id,
+                Evaluation.is_latest.is_(True),
+                Evaluation.status == "EVALUATED",
+                Evaluation.overall_score.is_not(None),
+            )
         )
         .scalars()
         .all()
@@ -87,6 +92,8 @@ def serialize_evaluation(ev: Evaluation) -> EvaluationSummaryOut:
         effective_weight_sum=ev.effective_weight_sum,
         matched_facts_json=list(ev.matched_facts_json or []),
         missing_facts_json=list(ev.missing_facts_json or []),
+        contradicted_facts_json=list(ev.contradicted_facts_json or []),
+        is_latest=bool(getattr(ev, "is_latest", True)),
         explanation=ev.explanation,
         test_case_id=ev.test_case_id,
         created_at=ev.created_at,
@@ -94,9 +101,18 @@ def serialize_evaluation(ev: Evaluation) -> EvaluationSummaryOut:
 
 
 def serialize_run(db: Session, run: AgentRun) -> RunOut:
-    agent_name = run.agent.name if run.agent else f"Agent #{run.agent_id}"
+    agent_name = None
+    if run.agent_config_snapshot_json and run.agent_config_snapshot_json.get("name"):
+        agent_name = run.agent_config_snapshot_json["name"]
+    elif run.agent:
+        agent_name = run.agent.name
+    else:
+        agent_name = f"Agent #{run.agent_id}"
+
     tc_name = None
-    if run.test_case:
+    if run.test_case_snapshot_json and run.test_case_snapshot_json.get("name"):
+        tc_name = run.test_case_snapshot_json["name"]
+    elif run.test_case:
         tc_name = run.test_case.name
     elif run.evaluation_test_case_id:
         tc = db.execute(
@@ -104,7 +120,10 @@ def serialize_run(db: Session, run: AgentRun) -> RunOut:
         ).scalar_one_or_none()
         tc_name = tc.name if tc else None
 
-    latest_eval = serialize_evaluation(run.evaluations[0]) if run.evaluations else None
+    latest_eval = None
+    if run.evaluations:
+        latest_eval_row = next((e for e in run.evaluations if getattr(e, "is_latest", False)), run.evaluations[0])
+        latest_eval = serialize_evaluation(latest_eval_row)
 
     return RunOut(
         id=run.id,
@@ -136,6 +155,8 @@ def serialize_step(step: TraceStep) -> TraceStepOut:
     return TraceStepOut(
         id=step.id,
         sequence_number=step.sequence_number,
+        span_id=step.span_id,
+        parent_span_id=step.parent_span_id,
         event_type=step.event_type,
         step_name=step.step_name,
         step_type=step.step_type,

@@ -7,15 +7,20 @@ from fastapi.responses import JSONResponse
 
 from app.api.routes import agents, comparisons, dashboard, evaluations, health, runs
 from app.config import get_settings
+from app.database.migrations import run_sqlite_migrations
 from app.database.seed import seed_database
 from app.database.session import Base, SessionLocal, engine
+from app.services.execution_service import recover_interrupted_runs
 
 
 def init_db_and_seed() -> None:
     Base.metadata.create_all(bind=engine)
+    if str(engine.url).startswith("sqlite"):
+        run_sqlite_migrations(engine)
     db = SessionLocal()
     try:
         seed_database(db)
+        recover_interrupted_runs(db)
     finally:
         db.close()
 

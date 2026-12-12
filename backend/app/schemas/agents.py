@@ -3,6 +3,9 @@ from typing import Literal, Optional
 
 from pydantic import BaseModel, Field, field_validator, model_validator
 
+from app.config import ALLOWED_CREDENTIAL_ENV_VARS
+from app.utils.url_safety import validate_custom_endpoint_url
+
 
 VALID_CATEGORIES = {
     "General",
@@ -49,6 +52,20 @@ class AgentBase(BaseModel):
             raise ValueError(f"Category must be one of: {', '.join(sorted(VALID_CATEGORIES))}")
         return cleaned
 
+    @field_validator("credential_ref")
+    @classmethod
+    def validate_credential_ref(cls, v: Optional[str]) -> Optional[str]:
+        if v is None:
+            return None
+        cleaned = v.strip()
+        if not cleaned:
+            return None
+        if cleaned not in ALLOWED_CREDENTIAL_ENV_VARS:
+            raise ValueError(
+                f"Credential environment variable must be one of: {', '.join(ALLOWED_CREDENTIAL_ENV_VARS)}"
+            )
+        return cleaned
+
     @field_validator("base_url")
     @classmethod
     def validate_base_url(cls, v: Optional[str]) -> Optional[str]:
@@ -57,9 +74,7 @@ class AgentBase(BaseModel):
         cleaned = v.strip()
         if not cleaned:
             return None
-        if not (cleaned.startswith("http://") or cleaned.startswith("https://")):
-            raise ValueError("Base URL must start with http:// or https://")
-        return cleaned.rstrip("/")
+        return validate_custom_endpoint_url(cleaned)
 
 
 class AgentCreate(AgentBase):

@@ -10,6 +10,8 @@ from app.agents.base import (
     EventEmitter,
 )
 
+MAX_RESPONSE_BYTES = 2 * 1024 * 1024
+
 
 class GeminiAdapter(BaseAgentAdapter):
     """Adapter for Google Gemini Generative Language REST API."""
@@ -113,7 +115,20 @@ class GeminiAdapter(BaseAgentAdapter):
                     json=payload,
                     headers={"x-goog-api-key": self._secret, "Content-Type": "application/json"},
                 )
-            latency_ms = int((time.perf_counter() - t0) * 1000)
+            latency_ms = max(1, int((time.perf_counter() - t0) * 1000))
+
+            if len(resp.content) > MAX_RESPONSE_BYTES:
+                msg = "Gemini response exceeded the 2 MB safety limit."
+                emitter.emit(
+                    event_type="ERROR",
+                    step_name="Response Size Limit Exceeded",
+                    step_type="error",
+                    status="FAILED",
+                    duration_ms=latency_ms,
+                    error_code="RESPONSE_TOO_LARGE",
+                    error_message=msg,
+                )
+                return AgentExecutionResult(status="FAILED", error_code="RESPONSE_TOO_LARGE", error_message=msg)
 
             if resp.status_code == 429:
                 msg = "Google Gemini rate limit exceeded (HTTP 429)."
@@ -189,7 +204,20 @@ class GeminiAdapter(BaseAgentAdapter):
                 provider_metadata={"provider": "google", "model_id": model_id},
             )
         except httpx.TimeoutException:
-            latency_ms = int((time.perf_counter() - t0) * 1000)
+            latency_ms = max(1, int((time.perf_counter() - t0) * 1000))
+
+            if len(resp.content) > MAX_RESPONSE_BYTES:
+                msg = "Gemini response exceeded the 2 MB safety limit."
+                emitter.emit(
+                    event_type="ERROR",
+                    step_name="Response Size Limit Exceeded",
+                    step_type="error",
+                    status="FAILED",
+                    duration_ms=latency_ms,
+                    error_code="RESPONSE_TOO_LARGE",
+                    error_message=msg,
+                )
+                return AgentExecutionResult(status="FAILED", error_code="RESPONSE_TOO_LARGE", error_message=msg)
             msg = f"Gemini request timed out after {timeout}s."
             emitter.emit(
                 event_type="ERROR",
@@ -202,7 +230,20 @@ class GeminiAdapter(BaseAgentAdapter):
             )
             return AgentExecutionResult(status="FAILED", error_code="PROVIDER_TIMEOUT", error_message=msg)
         except Exception as exc:
-            latency_ms = int((time.perf_counter() - t0) * 1000)
+            latency_ms = max(1, int((time.perf_counter() - t0) * 1000))
+
+            if len(resp.content) > MAX_RESPONSE_BYTES:
+                msg = "Gemini response exceeded the 2 MB safety limit."
+                emitter.emit(
+                    event_type="ERROR",
+                    step_name="Response Size Limit Exceeded",
+                    step_type="error",
+                    status="FAILED",
+                    duration_ms=latency_ms,
+                    error_code="RESPONSE_TOO_LARGE",
+                    error_message=msg,
+                )
+                return AgentExecutionResult(status="FAILED", error_code="RESPONSE_TOO_LARGE", error_message=msg)
             msg = f"Gemini execution error: {str(exc)[:240]}"
             emitter.emit(
                 event_type="ERROR",

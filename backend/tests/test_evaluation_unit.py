@@ -1,5 +1,5 @@
 from app.database.seed import DEFAULT_CRITERIA
-from app.services.evaluation_service import _fact_present, _normalize_text, compute_weighted_score
+from app.services.evaluation_service import _assess_fact, compute_weighted_score
 
 
 def test_weighted_score_all_criteria_applicable():
@@ -10,7 +10,6 @@ def test_weighted_score_all_criteria_applicable():
         "tool_usage": 50.0,
         "response_quality": 90.0,
     }
-    # (100*40 + 80*20 + 100*20 + 50*10 + 90*10) / 100 = (4000+1600+2000+500+900)/100 = 90.0
     overall, applicable, weight_sum = compute_weighted_score(scores, DEFAULT_CRITERIA)
     assert weight_sum == 100.0
     assert overall == 90.0
@@ -37,9 +36,7 @@ def test_weighted_score_na_tool_usage_renormalisation():
 
 def test_fact_matching_normalises_currency_and_casing():
     output = "Subtotal is $1,000.00. After 15% discount, final total is $918.00 within 30 days."
-    norm = _normalize_text(output)
-    lower = output.lower()
-    assert _fact_present(norm, lower, "1000")
-    assert _fact_present(norm, lower, "918")
-    assert _fact_present(norm, lower, "30 DAYS")
-    assert not _fact_present(norm, lower, "restocking fee")
+    assert _assess_fact(output, "1000") == "matched"
+    assert _assess_fact(output, "918") == "matched"
+    assert _assess_fact(output, "30 DAYS") == "matched"
+    assert _assess_fact(output, "restocking fee") == "missing"

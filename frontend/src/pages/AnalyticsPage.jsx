@@ -204,6 +204,7 @@ export function AnalyticsPage() {
                       name="Avg Eval Score"
                       stroke="#F2C14E"
                       strokeWidth={2}
+                      connectNulls={false}
                       dot={{ r: 4 }}
                     />
                     <Line
@@ -213,6 +214,7 @@ export function AnalyticsPage() {
                       name="Avg Latency (ms)"
                       stroke="#8EABC7"
                       strokeWidth={2}
+                      connectNulls={false}
                       dot={{ r: 4 }}
                     />
                   </LineChart>

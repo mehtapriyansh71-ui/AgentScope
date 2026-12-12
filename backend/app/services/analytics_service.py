@@ -5,7 +5,7 @@ from typing import Optional
 from sqlalchemy import select
 from sqlalchemy.orm import Session, joinedload
 
-from app.models.entities import Agent, AgentRun
+from app.models.entities import Agent, AgentRun, Evaluation
 from app.schemas.dashboard import (
     AgentPerformanceOut,
     AnalyticsOut,
@@ -14,27 +14,31 @@ from app.schemas.dashboard import (
 )
 
 
-def _apply_run_filters(
-    runs: list[AgentRun],
+def _fetch_filtered_runs(
+    db: Session,
     agent_id: Optional[int] = None,
     days: Optional[int] = None,
 ) -> list[AgentRun]:
-    cutoff = None
+    stmt = (
+        select(AgentRun)
+        .options(joinedload(AgentRun.evaluations))
+        .order_by(AgentRun.created_at, AgentRun.id)
+    )
+    if agent_id is not None:
+        stmt = stmt.where(AgentRun.agent_id == agent_id)
     if days is not None and days > 0:
         cutoff = datetime.now(timezone.utc) - timedelta(days=days)
+        stmt = stmt.where(AgentRun.created_at >= cutoff)
+    return db.execute(stmt).unique().scalars().all()
 
-    filtered = []
-    for r in runs:
-        if agent_id is not None and r.agent_id != agent_id:
-            continue
-        if cutoff is not None:
-            created = r.created_at
-            if created.tzinfo is None:
-                created = created.replace(tzinfo=timezone.utc)
-            if created < cutoff:
-                continue
-        filtered.append(r)
-    return filtered
+
+def _select_latest_evaluation(run: AgentRun) -> Optional[Evaluation]:
+    if not run.evaluations:
+        return None
+    for ev in run.evaluations:
+        if getattr(ev, "is_latest", False):
+            return ev
+    return run.evaluations[0]
 
 
 def _compute_summary(runs: list[AgentRun], active_agents_count: int) -> DashboardSummaryOut:
@@ -57,14 +61,18 @@ def _compute_summary(runs: list[AgentRun], active_agents_count: int) -> Dashboar
 
     eval_scores = []
     for r in runs:
-        if r.evaluations:
-            latest = r.evaluations[0]
-            if latest.status == "EVALUATED" and latest.overall_score is not None:
-                eval_scores.append(latest.overall_score)
+        latest = _select_latest_evaluation(r)
+        if latest and latest.status == "EVALUATED" and latest.overall_score is not None:
+            eval_scores.append(latest.overall_score)
     avg_eval_score = round(sum(eval_scores) / len(eval_scores), 2) if eval_scores else None
 
-    in_tokens = [r.input_tokens for r in runs if r.input_tokens is not None]
-    out_tokens = [r.output_tokens for r in runs if r.output_tokens is not None]
+    # Only count provider-reported tokens from non-DEMO runs (DEMO never reports real tokens)
+    in_tokens = [
+        r.input_tokens for r in runs if r.mode_snapshot != "DEMO" and r.input_tokens is not None
+    ]
+    out_tokens = [
+        r.output_tokens for r in runs if r.mode_snapshot != "DEMO" and r.output_tokens is not None
+    ]
     reported_in = sum(in_tokens) if in_tokens else None
     reported_out = sum(out_tokens) if out_tokens else None
     reported_total = (
@@ -102,10 +110,7 @@ def get_dashboard_summary(
     agent_id: Optional[int] = None,
     days: Optional[int] = None,
 ) -> DashboardSummaryOut:
-    runs = db.execute(
-        select(AgentRun).options(joinedload(AgentRun.evaluations))
-    ).unique().scalars().all()
-    filtered = _apply_run_filters(runs, agent_id=agent_id, days=days)
+    filtered = _fetch_filtered_runs(db, agent_id=agent_id, days=days)
     active_agents = db.execute(
         select(Agent).where(Agent.is_archived.is_(False), Agent.is_active.is_(True))
     ).scalars().all()
@@ -117,16 +122,12 @@ def get_agent_performance(
     agent_id: Optional[int] = None,
     days: Optional[int] = None,
 ) -> list[AgentPerformanceOut]:
-    agents = db.execute(
-        select(Agent).where(Agent.is_archived.is_(False)).order_by(Agent.id)
-    ).scalars().all()
+    stmt = select(Agent).where(Agent.is_archived.is_(False)).order_by(Agent.id)
     if agent_id is not None:
-        agents = [a for a in agents if a.id == agent_id]
+        stmt = stmt.where(Agent.id == agent_id)
+    agents = db.execute(stmt).scalars().all()
 
-    runs = db.execute(
-        select(AgentRun).options(joinedload(AgentRun.evaluations))
-    ).unique().scalars().all()
-    filtered = _apply_run_filters(runs, agent_id=agent_id, days=days)
+    filtered = _fetch_filtered_runs(db, agent_id=agent_id, days=days)
     by_agent: dict[int, list[AgentRun]] = defaultdict(list)
     for r in filtered:
         by_agent[r.agent_id].append(r)
@@ -161,10 +162,7 @@ def get_analytics(
     agent_id: Optional[int] = None,
     days: Optional[int] = 30,
 ) -> AnalyticsOut:
-    runs = db.execute(
-        select(AgentRun).options(joinedload(AgentRun.evaluations)).order_by(AgentRun.created_at)
-    ).unique().scalars().all()
-    filtered = _apply_run_filters(runs, agent_id=agent_id, days=days)
+    filtered = _fetch_filtered_runs(db, agent_id=agent_id, days=days)
 
     active_agents = db.execute(
         select(Agent).where(Agent.is_archived.is_(False), Agent.is_active.is_(True))

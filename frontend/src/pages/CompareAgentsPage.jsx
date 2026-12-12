@@ -117,7 +117,15 @@ export function CompareAgentsPage() {
   }, [comparison])
 
   const toggleAgent = (id) => {
-    setSelectedIds((prev) => (prev.includes(id) ? prev.filter((x) => x !== id) : [...prev, id]))
+    setSelectedIds((prev) => {
+      if (prev.includes(id)) return prev.filter((x) => x !== id)
+      if (prev.length >= 5) {
+        setFormError('Maximum 5 agents can be compared in a single comparison.')
+        return prev
+      }
+      setFormError(null)
+      return [...prev, id]
+    })
   }
 
   const handleCaseSelect = (val) => {
@@ -162,11 +170,19 @@ export function CompareAgentsPage() {
   const hasMixedModes =
     runs.some((r) => r.mode_snapshot === 'DEMO') && runs.some((r) => r.mode_snapshot === 'LIVE')
 
-  const chartData = runs.map((r) => ({
-    name: r.agent_name,
-    score: r.latest_evaluation?.overall_score ?? 0,
-    latency: r.duration_ms ?? 0,
-  }))
+  const scoreChartData = runs
+    .filter((r) => r.latest_evaluation?.overall_score !== null && r.latest_evaluation?.overall_score !== undefined)
+    .map((r) => ({
+      name: r.agent_name,
+      score: r.latest_evaluation.overall_score,
+    }))
+
+  const latencyChartData = runs
+    .filter((r) => r.duration_ms !== null && r.duration_ms !== undefined)
+    .map((r) => ({
+      name: r.agent_name,
+      latency: r.duration_ms,
+    }))
 
   return (
     <AppShell
@@ -281,6 +297,7 @@ export function CompareAgentsPage() {
                     </h2>
                     <p className="card-desc">
                       {comparison.test_case_name ? `Test Case: ${comparison.test_case_name} • ` : ''}
+                      {comparison.evaluation_profile_name ? `Rubric: ${comparison.evaluation_profile_name} • ` : ''}
                       Created {formatDateTime(comparison.created_at)}
                     </p>
                   </div>
@@ -352,48 +369,70 @@ export function CompareAgentsPage() {
               <div className="grid grid-2">
                 <div className="card">
                   <div className="card-header">
-                    <h2 className="card-title">Evaluation Score Comparison</h2>
+                    <div>
+                      <h2 className="card-title">Evaluation Score Comparison</h2>
+                      <p className="card-desc">
+                        Sample size: {scoreChartData.length}/{runs.length} evaluated runs (pending/N/A excluded)
+                      </p>
+                    </div>
                   </div>
-                  <div style={{ width: '100%', height: 240 }}>
-                    <ResponsiveContainer>
-                      <BarChart data={chartData}>
-                        <CartesianGrid stroke="#514956" strokeDasharray="3 3" />
-                        <XAxis dataKey="name" stroke="#B9B1BE" fontSize={12} />
-                        <YAxis domain={[0, 100]} stroke="#B9B1BE" fontSize={12} />
-                        <Tooltip
-                          contentStyle={{
-                            backgroundColor: '#35313A',
-                            border: '1px solid #514956',
-                            color: '#F4F0F5',
-                          }}
-                        />
-                        <Bar dataKey="score" name="Eval Score" fill="#F2C14E" radius={[4, 4, 0, 0]} />
-                      </BarChart>
-                    </ResponsiveContainer>
-                  </div>
+                  {scoreChartData.length === 0 ? (
+                    <div style={{ color: 'var(--color-muted)', fontSize: 13 }}>
+                      No numeric evaluation scores available for this comparison.
+                    </div>
+                  ) : (
+                    <div style={{ width: '100%', height: 240 }}>
+                      <ResponsiveContainer>
+                        <BarChart data={scoreChartData}>
+                          <CartesianGrid stroke="#514956" strokeDasharray="3 3" />
+                          <XAxis dataKey="name" stroke="#B9B1BE" fontSize={12} />
+                          <YAxis domain={[0, 100]} stroke="#B9B1BE" fontSize={12} />
+                          <Tooltip
+                            contentStyle={{
+                              backgroundColor: '#35313A',
+                              border: '1px solid #514956',
+                              color: '#F4F0F5',
+                            }}
+                          />
+                          <Bar dataKey="score" name="Eval Score" fill="#F2C14E" radius={[4, 4, 0, 0]} />
+                        </BarChart>
+                      </ResponsiveContainer>
+                    </div>
+                  )}
                 </div>
 
                 <div className="card">
                   <div className="card-header">
-                    <h2 className="card-title">Latency Comparison (ms)</h2>
+                    <div>
+                      <h2 className="card-title">Latency Comparison (ms)</h2>
+                      <p className="card-desc">
+                        Sample size: {latencyChartData.length}/{runs.length} measured runs (pending excluded)
+                      </p>
+                    </div>
                   </div>
-                  <div style={{ width: '100%', height: 240 }}>
-                    <ResponsiveContainer>
-                      <BarChart data={chartData}>
-                        <CartesianGrid stroke="#514956" strokeDasharray="3 3" />
-                        <XAxis dataKey="name" stroke="#B9B1BE" fontSize={12} />
-                        <YAxis stroke="#B9B1BE" fontSize={12} />
-                        <Tooltip
-                          contentStyle={{
-                            backgroundColor: '#35313A',
-                            border: '1px solid #514956',
-                            color: '#F4F0F5',
-                          }}
-                        />
-                        <Bar dataKey="latency" name="Duration (ms)" fill="#6B587B" radius={[4, 4, 0, 0]} />
-                      </BarChart>
-                    </ResponsiveContainer>
-                  </div>
+                  {latencyChartData.length === 0 ? (
+                    <div style={{ color: 'var(--color-muted)', fontSize: 13 }}>
+                      No measured durations available yet.
+                    </div>
+                  ) : (
+                    <div style={{ width: '100%', height: 240 }}>
+                      <ResponsiveContainer>
+                        <BarChart data={latencyChartData}>
+                          <CartesianGrid stroke="#514956" strokeDasharray="3 3" />
+                          <XAxis dataKey="name" stroke="#B9B1BE" fontSize={12} />
+                          <YAxis stroke="#B9B1BE" fontSize={12} />
+                          <Tooltip
+                            contentStyle={{
+                              backgroundColor: '#35313A',
+                              border: '1px solid #514956',
+                              color: '#F4F0F5',
+                            }}
+                          />
+                          <Bar dataKey="latency" name="Duration (ms)" fill="#6B587B" radius={[4, 4, 0, 0]} />
+                        </BarChart>
+                      </ResponsiveContainer>
+                    </div>
+                  )}
                 </div>
               </div>
             </>

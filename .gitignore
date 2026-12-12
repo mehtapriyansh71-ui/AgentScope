@@ -1,26 +1,40 @@
-# Environments & secrets
-.env
-.env.local
-backend/.env
+# Environment files and secrets
+.env*
+!.env.example
+**/.env*
+!**/.env.example
+
+# SQLite database and runtime sidecars
+*.db
+*.db-wal
+*.db-shm
+*.sqlite
+*.sqlite-wal
+*.sqlite-shm
+*.sqlite3
+*.sqlite3-wal
+*.sqlite3-shm
 
 # Python
+.venv/
+venv/
+backend/.venv/
 __pycache__/
 *.py[cod]
 *$py.class
-.venv/
-backend/.venv/
 .pytest_cache/
-*.db
-*.sqlite
-*.sqlite3
+.ruff_cache/
 
-# Node / Frontend
+# Frontend
 node_modules/
-frontend/node_modules/
-frontend/dist/
-frontend/.vite/
+**/node_modules/
+dist/
+**/dist/
+.vite/
 
-# Logs & OS
+# Logs and OS/IDE files
 *.log
 .DS_Store
 Thumbs.db
+.idea/
+.vscode/

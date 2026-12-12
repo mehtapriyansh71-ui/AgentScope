@@ -4,12 +4,20 @@ from typing import List
 
 from pydantic_settings import BaseSettings, SettingsConfigDict
 
+ALLOWED_CREDENTIAL_ENV_VARS = (
+    "OPENAI_API_KEY",
+    "ANTHROPIC_API_KEY",
+    "GOOGLE_API_KEY",
+    "CUSTOM_LLM_API_KEY",
+)
+
 
 class Settings(BaseSettings):
     app_name: str = "AgentScope API"
     app_env: str = "development"
     database_url: str = "sqlite:///./agentscope.db"
     cors_origins: str = "http://localhost:5173,http://127.0.0.1:5173"
+    allow_local_custom_endpoints: bool = False
     agentscope_encryption_key: str = ""
 
     # Optional provider credentials (never exposed via API)
@@ -26,7 +34,7 @@ class Settings(BaseSettings):
 
     @property
     def cors_origin_list(self) -> List[str]:
-        return [o.strip() for o in self.cors_origins.split(",") if o.strip()]
+        return [o.strip() for o in self.cors_origins.split(",") if o.strip() and o.strip() != "*"]
 
     def get_env_credential_status(self) -> dict[str, bool]:
         return {
@@ -37,6 +45,8 @@ class Settings(BaseSettings):
         }
 
     def resolve_env_secret(self, env_var_name: str) -> str | None:
+        if env_var_name not in ALLOWED_CREDENTIAL_ENV_VARS:
+            return None
         mapping = {
             "OPENAI_API_KEY": self.openai_api_key,
             "ANTHROPIC_API_KEY": self.anthropic_api_key,

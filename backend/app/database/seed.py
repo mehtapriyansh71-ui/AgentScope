@@ -9,35 +9,35 @@ DEFAULT_CRITERIA = [
         "key": "correctness",
         "name": "Correctness",
         "weight": 40,
-        "description": "Whether the answer matches reference facts or expected answer.",
+        "description": "Whether the answer matches reference facts without contradictions.",
         "heuristic": False,
     },
     {
         "key": "relevance",
         "name": "Relevance",
         "weight": 20,
-        "description": "Whether the answer addresses the user's task and required concepts (heuristic).",
+        "description": "Boundary-aware coverage of required concepts (heuristic).",
         "heuristic": True,
     },
     {
         "key": "task_completion",
         "name": "Task completion",
         "weight": 20,
-        "description": "Whether the required task outcome was achieved without execution failure.",
+        "description": "Deterministic checks against structured expected-outcome criteria.",
         "heuristic": False,
     },
     {
         "key": "tool_usage",
         "name": "Tool usage",
         "weight": 10,
-        "description": "Whether required tools were invoked in recorded trace events (N/A if none required).",
+        "description": "Whether required tools completed successfully in recorded trace events (N/A if none required).",
         "heuristic": False,
     },
     {
         "key": "response_quality",
         "name": "Response quality",
         "weight": 10,
-        "description": "Clarity, completeness, and structure checks (heuristic).",
+        "description": "Formatting and non-leakage baseline check (heuristic).",
         "heuristic": True,
     },
 ]
@@ -96,7 +96,13 @@ SEED_TEST_CASES = [
         ],
         "required_concepts_json": ["return", "refund", "electronics", "inspection"],
         "required_tools_json": ["knowledge_lookup"],
-        "expected_outcome": "Policy details retrieved via knowledge_lookup and summarized",
+        "expected_outcome": "Policy details retrieved via knowledge_lookup and summarized without contradictions",
+        "expected_outcome_checks_json": {
+            "required_status": "SUCCESS",
+            "required_tools": ["knowledge_lookup"],
+            "min_fact_match_ratio": 0.8,
+            "disallow_unsupported_fallback": True,
+        },
         "pass_threshold": 70.0,
     },
     {
@@ -108,7 +114,14 @@ SEED_TEST_CASES = [
         "expected_facts_json": ["1000", "850", "68", "918"],
         "required_concepts_json": ["discount", "subtotal", "tax", "total"],
         "required_tools_json": ["calculator"],
-        "expected_outcome": "Exact discounted and taxed total computed using calculator tool",
+        "expected_outcome": "Exact discounted and taxed total (918) computed using calculator tool",
+        "expected_outcome_checks_json": {
+            "required_status": "SUCCESS",
+            "required_tools": ["calculator"],
+            "expected_numeric_result": {"value": 918.0, "tolerance": 0.01},
+            "min_fact_match_ratio": 0.75,
+            "disallow_unsupported_fallback": True,
+        },
         "pass_threshold": 70.0,
     },
     {
@@ -120,12 +133,18 @@ SEED_TEST_CASES = [
         "expected_facts_json": ["trace", "latency", "tool", "evaluation"],
         "required_concepts_json": ["observability", "spans", "tokens", "rubric"],
         "required_tools_json": [],
-        "expected_outcome": "Clear summary returned without requiring tool invocation",
+        "expected_outcome": "Clear observability summary returned without requiring tool invocation",
+        "expected_outcome_checks_json": {
+            "required_status": "SUCCESS",
+            "required_tools": [],
+            "min_fact_match_ratio": 0.75,
+            "disallow_unsupported_fallback": True,
+        },
         "pass_threshold": 70.0,
     },
     {
         "name": "Production Incident Triage Runbook",
-        "description": "Verify retrieval of severity escalation and mitigation checklist from incident knowledge base.",
+        "description": "Verify retrieval of severity escalation and mitigation checklist for a Severity-1 API outage.",
         "category": "Coding",
         "task_input": "What are the required steps in our incident triage runbook for a Severity-1 API outage?",
         "reference_answer": "Acknowledge within 5 minutes, assign an Incident Commander, isolate failing upstream dependencies, check recent deployments for rollback, and publish status updates every 15 minutes.",
@@ -137,7 +156,13 @@ SEED_TEST_CASES = [
         ],
         "required_concepts_json": ["severity", "triage", "outage", "status updates"],
         "required_tools_json": ["incident_kb"],
-        "expected_outcome": "Incident triage checklist retrieved via incident_kb tool",
+        "expected_outcome": "API outage triage checklist retrieved via incident_kb tool",
+        "expected_outcome_checks_json": {
+            "required_status": "SUCCESS",
+            "required_tools": ["incident_kb"],
+            "min_fact_match_ratio": 0.75,
+            "disallow_unsupported_fallback": True,
+        },
         "pass_threshold": 70.0,
     },
 ]
@@ -186,9 +211,16 @@ def seed_database(db: Session) -> None:
                 )
             )
 
-    existing_cases_count = db.execute(select(EvaluationTestCase)).scalars().first()
-    if existing_cases_count is None:
+    existing_cases = db.execute(select(EvaluationTestCase)).scalars().all()
+    if not existing_cases:
         for tc in SEED_TEST_CASES:
             db.add(EvaluationTestCase(**tc))
+    else:
+        # Non-destructively backfill structured outcome checks onto legacy seed test cases if NULL
+        by_name = {c.name: c for c in existing_cases}
+        for tc in SEED_TEST_CASES:
+            row = by_name.get(tc["name"])
+            if row is not None and row.expected_outcome_checks_json is None:
+                row.expected_outcome_checks_json = tc["expected_outcome_checks_json"]
 
     db.commit()

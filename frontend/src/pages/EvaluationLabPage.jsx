@@ -116,9 +116,15 @@ export function EvaluationLabPage() {
   }, [suiteRuns])
 
   const toggleAgent = (id) => {
-    setSelectedAgentIds((prev) =>
-      prev.includes(id) ? prev.filter((x) => x !== id) : [...prev, id],
-    )
+    setSelectedAgentIds((prev) => {
+      if (prev.includes(id)) return prev.filter((x) => x !== id)
+      if (prev.length >= 5) {
+        setSuiteError('Maximum 5 agents can be executed in one suite run.')
+        return prev
+      }
+      setSuiteError(null)
+      return [...prev, id]
+    })
   }
 
   const handleRunSuite = async () => {
@@ -295,11 +301,13 @@ export function EvaluationLabPage() {
                   value={selectedCaseId}
                   onChange={(e) => setSelectedCaseId(e.target.value)}
                 >
-                  {cases.map((tc) => (
-                    <option key={tc.id} value={tc.id}>
-                      {tc.name} ({tc.category}) — Threshold {tc.pass_threshold}
-                    </option>
-                  ))}
+                  {cases
+                    .filter((tc) => tc.is_active)
+                    .map((tc) => (
+                      <option key={tc.id} value={tc.id}>
+                        {tc.name} ({tc.category}) — Threshold {tc.pass_threshold}
+                      </option>
+                    ))}
                 </select>
               </div>
 
@@ -435,6 +443,7 @@ export function EvaluationLabPage() {
                   <thead>
                     <tr>
                       <th>Name</th>
+                      <th>Status</th>
                       <th>Category</th>
                       <th>Expected Facts</th>
                       <th>Required Tools</th>
@@ -448,6 +457,9 @@ export function EvaluationLabPage() {
                         <td>
                           <div style={{ fontWeight: 600 }}>{tc.name}</div>
                           <div style={{ fontSize: 12, color: 'var(--color-muted)' }}>{tc.description}</div>
+                        </td>
+                        <td>
+                          <Badge status={tc.is_active ? 'ACTIVE' : 'DISABLED'} />
                         </td>
                         <td>{tc.category}</td>
                         <td>
@@ -595,6 +607,15 @@ export function EvaluationLabPage() {
               onChange={(e) => setCaseForm((p) => ({ ...p, pass_threshold: e.target.value }))}
             />
           </div>
+
+          <label style={{ display: 'inline-flex', alignItems: 'center', gap: 8, fontSize: 13, cursor: 'pointer' }}>
+            <input
+              type="checkbox"
+              checked={caseForm.is_active}
+              onChange={(e) => setCaseForm((p) => ({ ...p, is_active: e.target.checked }))}
+            />
+            Active (available in Run Agent, Suite Runner, and Comparisons)
+          </label>
 
           <div className="modal-actions">
             <button type="button" className="btn btn-ghost" onClick={() => setModalOpen(false)}>

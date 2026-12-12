@@ -10,6 +10,8 @@ from app.agents.base import (
     EventEmitter,
 )
 
+MAX_RESPONSE_BYTES = 2 * 1024 * 1024
+
 
 class AnthropicAdapter(BaseAgentAdapter):
     """Adapter for Anthropic Messages API."""
@@ -116,7 +118,20 @@ class AnthropicAdapter(BaseAgentAdapter):
         try:
             with httpx.Client(timeout=timeout) as client:
                 resp = client.post(f"{self.BASE_URL}/messages", json=payload, headers=headers)
-            latency_ms = int((time.perf_counter() - t0) * 1000)
+            latency_ms = max(1, int((time.perf_counter() - t0) * 1000))
+
+            if len(resp.content) > MAX_RESPONSE_BYTES:
+                msg = "Anthropic response exceeded the 2 MB safety limit."
+                emitter.emit(
+                    event_type="ERROR",
+                    step_name="Response Size Limit Exceeded",
+                    step_type="error",
+                    status="FAILED",
+                    duration_ms=latency_ms,
+                    error_code="RESPONSE_TOO_LARGE",
+                    error_message=msg,
+                )
+                return AgentExecutionResult(status="FAILED", error_code="RESPONSE_TOO_LARGE", error_message=msg)
 
             if resp.status_code == 429:
                 msg = "Anthropic rate limit exceeded (HTTP 429)."
