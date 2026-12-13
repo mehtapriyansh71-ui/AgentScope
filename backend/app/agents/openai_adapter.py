@@ -1,3 +1,4 @@
+import json
 import time
 from typing import Any, Optional
 
@@ -9,9 +10,12 @@ from app.agents.base import (
     ConnectionCheckResult,
     EventEmitter,
 )
+from app.utils.http_stream import (
+    MAX_RESPONSE_BYTES,
+    ResponseTooLargeError,
+    stream_request_bounded,
+)
 from app.utils.url_safety import sanitize_url_for_display, validate_custom_endpoint_url
-
-MAX_RESPONSE_BYTES = 2 * 1024 * 1024
 
 
 def _safe_http_error(exc: Exception) -> str:
@@ -54,25 +58,32 @@ class OpenAICompatibleAdapter(BaseAgentAdapter):
         timeout = min(int(self.agent_config.get("request_timeout_sec") or 15), 15)
         try:
             with httpx.Client(timeout=timeout) as client:
-                resp = client.get(url, headers=headers)
+                status_code, _body = stream_request_bounded(
+                    client,
+                    "GET",
+                    url,
+                    headers=headers,
+                )
             latency = int((time.perf_counter() - t0) * 1000)
-            if resp.status_code in (401, 403):
+            if status_code in (401, 403):
                 return ConnectionCheckResult(
                     ok=False,
-                    message=f"Authentication rejected by provider (HTTP {resp.status_code}). Check API key.",
+                    message=f"Authentication rejected by provider (HTTP {status_code}). Check API key.",
                     latency_ms=latency,
                 )
-            if resp.status_code >= 400:
+            if status_code >= 400:
                 return ConnectionCheckResult(
                     ok=False,
-                    message=f"Provider returned HTTP {resp.status_code} from /models.",
+                    message=f"Provider returned HTTP {status_code} from /models.",
                     latency_ms=latency,
                 )
             return ConnectionCheckResult(
                 ok=True,
-                message=f"Connected successfully to {self._base_url()} (HTTP {resp.status_code}).",
+                message=f"Connected successfully to {self._base_url()} (HTTP {status_code}).",
                 latency_ms=latency,
             )
+        except ResponseTooLargeError as exc:
+            return ConnectionCheckResult(ok=False, message=str(exc))
         except httpx.TimeoutException:
             return ConnectionCheckResult(ok=False, message="Connection timed out while contacting provider.")
         except Exception as exc:
@@ -84,17 +95,19 @@ class OpenAICompatibleAdapter(BaseAgentAdapter):
         context: dict[str, Any],
         emitter: EventEmitter,
     ) -> AgentExecutionResult:
+        t_init = time.perf_counter()
         ok, err = self.validate_config()
         provider = self.agent_config.get("provider", "openai")
         model_id = self.agent_config.get("model_id")
         timeout = int(self.agent_config.get("request_timeout_sec") or 30)
+        init_ms = max(0, int((time.perf_counter() - t_init) * 1000))
 
         emitter.emit(
             event_type="AGENT_START",
             step_name="Initialize Live Provider Adapter",
             step_type="lifecycle",
             status="SUCCESS" if ok else "FAILED",
-            duration_ms=2,
+            duration_ms=init_ms,
             input_summary=f"Provider={provider}, Model={model_id}",
             metadata_json={"mode": "LIVE", "provider": provider, "model_id": model_id},
         )
@@ -143,23 +156,17 @@ class OpenAICompatibleAdapter(BaseAgentAdapter):
         t0 = time.perf_counter()
         try:
             with httpx.Client(timeout=timeout) as client:
-                resp = client.post(url, json=payload, headers=headers)
+                status_code, raw_body = stream_request_bounded(
+                    client,
+                    "POST",
+                    url,
+                    json_payload=payload,
+                    headers=headers,
+                    max_bytes=MAX_RESPONSE_BYTES,
+                )
             latency_ms = max(1, int((time.perf_counter() - t0) * 1000))
 
-            if len(resp.content) > MAX_RESPONSE_BYTES:
-                msg = "Provider response exceeded the 2 MB safety limit."
-                emitter.emit(
-                    event_type="ERROR",
-                    step_name="Response Size Limit Exceeded",
-                    step_type="error",
-                    status="FAILED",
-                    duration_ms=latency_ms,
-                    error_code="RESPONSE_TOO_LARGE",
-                    error_message=msg,
-                )
-                return AgentExecutionResult(status="FAILED", error_code="RESPONSE_TOO_LARGE", error_message=msg)
-
-            if resp.status_code == 429:
+            if status_code == 429:
                 msg = "Provider rate limit exceeded (HTTP 429). Retry shortly."
                 emitter.emit(
                     event_type="ERROR",
@@ -172,12 +179,12 @@ class OpenAICompatibleAdapter(BaseAgentAdapter):
                 )
                 return AgentExecutionResult(status="FAILED", error_code="PROVIDER_RATE_LIMIT", error_message=msg)
 
-            if resp.status_code >= 400:
-                safe_msg = f"Provider HTTP {resp.status_code}"
+            if status_code >= 400:
+                safe_msg = f"Provider HTTP {status_code}"
                 try:
-                    err_json = resp.json()
+                    err_json = json.loads(raw_body.decode("utf-8", errors="replace"))
                     if isinstance(err_json, dict) and isinstance(err_json.get("error"), dict):
-                        safe_msg = f"Provider HTTP {resp.status_code}: {str(err_json['error'].get('message', ''))[:240]}"
+                        safe_msg = f"Provider HTTP {status_code}: {str(err_json['error'].get('message', ''))[:240]}"
                 except Exception:
                     pass
                 emitter.emit(
@@ -186,12 +193,12 @@ class OpenAICompatibleAdapter(BaseAgentAdapter):
                     step_type="error",
                     status="FAILED",
                     duration_ms=latency_ms,
-                    error_code=f"HTTP_{resp.status_code}",
+                    error_code=f"HTTP_{status_code}",
                     error_message=safe_msg,
                 )
-                return AgentExecutionResult(status="FAILED", error_code=f"HTTP_{resp.status_code}", error_message=safe_msg)
+                return AgentExecutionResult(status="FAILED", error_code=f"HTTP_{status_code}", error_message=safe_msg)
 
-            data = resp.json()
+            data = json.loads(raw_body.decode("utf-8"))
             choices = data.get("choices") or []
             content = None
             if choices and isinstance(choices[0], dict):
@@ -237,8 +244,21 @@ class OpenAICompatibleAdapter(BaseAgentAdapter):
                 output_tokens=int(out_tok) if isinstance(out_tok, int) else None,
                 provider_metadata={"provider": provider, "model_id": returned_model},
             )
+        except ResponseTooLargeError as exc:
+            latency_ms = max(1, int((time.perf_counter() - t0) * 1000))
+            msg = str(exc)
+            emitter.emit(
+                event_type="ERROR",
+                step_name="Response Size Limit Exceeded",
+                step_type="error",
+                status="FAILED",
+                duration_ms=latency_ms,
+                error_code="RESPONSE_TOO_LARGE",
+                error_message=msg,
+            )
+            return AgentExecutionResult(status="FAILED", error_code="RESPONSE_TOO_LARGE", error_message=msg)
         except httpx.TimeoutException:
-            latency_ms = int((time.perf_counter() - t0) * 1000)
+            latency_ms = max(1, int((time.perf_counter() - t0) * 1000))
             msg = f"Provider request timed out after {timeout}s."
             emitter.emit(
                 event_type="ERROR",
@@ -251,7 +271,7 @@ class OpenAICompatibleAdapter(BaseAgentAdapter):
             )
             return AgentExecutionResult(status="FAILED", error_code="PROVIDER_TIMEOUT", error_message=msg)
         except Exception as exc:
-            latency_ms = int((time.perf_counter() - t0) * 1000)
+            latency_ms = max(1, int((time.perf_counter() - t0) * 1000))
             msg = f"Provider execution error: {_safe_http_error(exc)}"
             emitter.emit(
                 event_type="ERROR",

@@ -171,7 +171,7 @@ class DemoAgentAdapter(BaseAgentAdapter):
         has_calc_signal = bool(
             re.search(r"\b(calculate|compute|evaluate|eval|subtotal|discount|tax)\b", lower_task)
             or re.search(r"-?\d+(?:\.\d+)?\s*%\s*of\s*-?\d+", lower_task)
-            or re.search(r"\d+(?:\.\d+)?\s*[+\-*/%]\s*\d+", lower_task)
+            or re.search(r"\d+(?:\.\d+)?(?:\s*\))*\s*[+\-*/%]\s*(?:\(\s*)*[+\-]?\d+", lower_task)
             or re.search(r"\d+\s+(?:[a-z]+\s+){0,2}at\s+\$?\d+", lower_task)
         )
         if has_calc_signal:
@@ -338,9 +338,14 @@ class DemoAgentAdapter(BaseAgentAdapter):
                     f"${calc_result['total']:.2f} ({calc_result['total']})."
                 )
             else:
-                core_lines.append(
-                    f"Computed result for {calc_result['expression']}: {calc_result['total']}."
+                steps = calc_result.get("steps") or []
+                wants_breakdown = bool(
+                    re.search(r"\b(intermediate|breakdown|steps?|show)\b", task_input, re.IGNORECASE)
                 )
+                line = f"Computed result for {calc_result['expression']}: {calc_result['total']}."
+                if steps and (wants_breakdown or len(steps) > 1):
+                    line += f" Intermediate calculations: {'; '.join(steps)}."
+                core_lines.append(line)
 
         for _src, fact_text in retrieved_facts:
             core_lines.append(fact_text)

@@ -99,3 +99,83 @@ def test_demo_adapter_tool_events_and_unsupported_topic():
     assert res2.status == "SUCCESS"
     assert "does not contain verified reference information" in res2.output
     assert not any(e.event_type in ("TOOL_START", "TOOL_END", "RETRIEVAL") for e in events2)
+
+
+def test_natural_language_calculator_prompts_and_genuine_breakdown():
+    adapter = DemoAgentAdapter(
+        {
+            "agent_key": "gpt-agent",
+            "name": "GPT Agent",
+            "category": "General",
+            "mode": "DEMO",
+            "provider": "demo",
+        }
+    )
+
+    prompts_4528 = [
+        "Calculate (248 * 17) + (936 / 3)",
+        "Calculate the following expression: (248 * 17) + (936 / 3)",
+        "Calculate the following expression using the calculator tool: (248 * 17) + (936 / 3). Show the intermediate calculations.",
+    ]
+    for prompt in prompts_4528:
+        parsed = parse_and_execute_calculation(prompt)
+        assert parsed is not None
+        assert parsed["total"] == 4528
+        assert parsed["steps"] == [
+            "248 * 17 = 4216",
+            "936 / 3 = 312",
+            "4216 + 312 = 4528",
+        ]
+
+        events = []
+        res = adapter.execute(prompt, {}, EventEmitter(events.append))
+        assert res.status == "SUCCESS"
+        assert "4528" in res.output
+        assert any(e.tool_name == "calculator" and e.event_type == "TOOL_END" and e.status == "SUCCESS" for e in events)
+
+    # Specifically verify intermediate breakdown appears in response when requested
+    events_bd = []
+    res_bd = adapter.execute(prompts_4528[2], {}, EventEmitter(events_bd.append))
+    assert "248 * 17 = 4216" in res_bd.output
+    assert "936 / 3 = 312" in res_bd.output
+    assert "4216 + 312 = 4528" in res_bd.output
+
+    # Fourth prompt: decimal + parentheses
+    p4 = "Please calculate the following: 12.5 * (8 + 2)"
+    parsed4 = parse_and_execute_calculation(p4)
+    assert parsed4 is not None
+    assert parsed4["total"] == 125
+    assert parsed4["steps"] == ["8 + 2 = 10", "12.5 * 10 = 125"]
+    res4 = adapter.execute(p4, {}, EventEmitter([].append))
+    assert res4.status == "SUCCESS"
+    assert "125" in res4.output
+
+
+def test_malformed_arithmetic_with_trailing_instructions_raises_cleanly():
+    adapter = DemoAgentAdapter(
+        {
+            "agent_key": "claude-agent",
+            "name": "Claude Agent",
+            "category": "Data Analysis",
+            "mode": "DEMO",
+            "provider": "demo",
+        }
+    )
+
+    bad_prompts = [
+        ("Calculate the following expression: 5 + * 3. Show the intermediate calculations.", "CALC_SYNTAX_ERROR"),
+        ("Please calculate: (248 * 17 + 3. Show steps.", "CALC_SYNTAX_ERROR"),
+        ("Calculate the following expression: 100 / 0. Show the steps.", "CALC_DIVISION_BY_ZERO"),
+        ("Calculate the following expression: __import__('os').system('echo hi'). Show result.", "CALC_DISALLOWED_SYNTAX"),
+    ]
+    for prompt, expected_code in bad_prompts:
+        with pytest.raises(CalculatorError) as exc_info:
+            parse_and_execute_calculation(prompt)
+        assert exc_info.value.code == expected_code
+
+        events = []
+        res = adapter.execute(prompt, {}, EventEmitter(events.append))
+        assert res.status == "FAILED"
+        assert res.error_code == expected_code
+        assert any(e.event_type == "TOOL_END" and e.status == "FAILED" for e in events)
+
